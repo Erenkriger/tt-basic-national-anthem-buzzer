@@ -12,7 +12,7 @@ async def test_project(dut):
     dut._log.info("Start")
 
     # 50 MHz clock (20 ns period)
-    clock = Clock(dut.clk, 20, units="ns")
+    clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
 
     # Reset
@@ -26,18 +26,18 @@ async def test_project(dut):
 
     dut._log.info("Test: playing indicator should be ON after reset")
     await ClockCycles(dut.clk, 10)
-    playing = (dut.uo_out.value >> 1) & 1
+    playing = (int(dut.uo_out.value) >> 1) & 1
     assert playing == 1, "Playing indicator (uo_out[1]) should be 1 after reset"
 
     # Wait enough cycles for the tone to toggle at least once.
     # First note B3: divider=198, prescaler=512 → toggle every 512*198 = 101376 cycles
     # We wait 250 000 cycles (~5 ms) to be safe.
     dut._log.info("Test: audio output should toggle (tone generation)")
-    initial_val = dut.uo_out.value & 1
+    initial_val = int(dut.uo_out.value) & 1
     toggled = False
     for _ in range(250000):
         await ClockCycles(dut.clk, 1)
-        if (dut.uo_out.value & 1) != initial_val:
+        if (int(dut.uo_out.value) & 1) != initial_val:
             toggled = True
             break
 
@@ -53,6 +53,6 @@ async def test_project(dut):
     await ClockCycles(dut.clk, 10)
     dut.ui_in.value = 0
     await ClockCycles(dut.clk, 10)
-    addr_after_restart = (dut.uo_out.value >> 2) & 0x3F
+    addr_after_restart = (int(dut.uo_out.value) >> 2) & 0x3F
     assert addr_after_restart == 0, f"Note address should be 0 after restart, got {addr_after_restart}"
     dut._log.info("PASS: restart works correctly")
