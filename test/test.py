@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: © 2024 Tiny Tapeout
+# SPDX-FileCopyrightText: © 2024 Eren Kaçmaz
 # SPDX-License-Identifier: Apache-2.0
 
 import cocotb
@@ -8,10 +8,11 @@ from cocotb.triggers import ClockCycles
 
 @cocotb.test()
 async def test_project(dut):
+    """Verify that the melody player generates a toggling audio output after reset."""
     dut._log.info("Start")
 
-    # Set the clock period to 10 us (100 KHz)
-    clock = Clock(dut.clk, 10, unit="us")
+    # 50 MHz clock (20 ns period)
+    clock = Clock(dut.clk, 20, units="ns")
     cocotb.start_soon(clock.start())
 
     # Reset
@@ -23,18 +24,35 @@ async def test_project(dut):
     await ClockCycles(dut.clk, 10)
     dut.rst_n.value = 1
 
-    dut._log.info("Test project behavior")
+    dut._log.info("Test: playing indicator should be ON after reset")
+    await ClockCycles(dut.clk, 10)
+    playing = (dut.uo_out.value >> 1) & 1
+    assert playing == 1, "Playing indicator (uo_out[1]) should be 1 after reset"
 
-    # Set the input values you want to test
-    dut.ui_in.value = 20
-    dut.uio_in.value = 30
+    # Wait enough cycles for the tone to toggle at least once.
+    # First note B3: divider=198, prescaler=512 → toggle every 512*198 = 101376 cycles
+    # We wait 250 000 cycles (~5 ms) to be safe.
+    dut._log.info("Test: audio output should toggle (tone generation)")
+    initial_val = dut.uo_out.value & 1
+    toggled = False
+    for _ in range(250000):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uo_out.value & 1) != initial_val:
+            toggled = True
+            break
 
-    # Wait for one clock cycle to see the output values
-    await ClockCycles(dut.clk, 1)
+    assert toggled, "uo_out[0] should toggle — tone is being generated"
+    dut._log.info("PASS: tone output is toggling")
 
-    # The following assersion is just an example of how to check the output values.
-    # Change it to match the actual expected output of your module:
-    assert dut.uo_out.value == 50
-
-    # Keep testing the module by changing the input values, waiting for
-    # one or more clock cycles, and asserting the expected output values.
+    # Quick check: after restart button press, note address resets to 0
+    dut._log.info("Test: restart button resets melody")
+    # Let melody advance a bit more
+    await ClockCycles(dut.clk, 200000)
+    # Press restart button (rising edge on ui_in[0])
+    dut.ui_in.value = 1
+    await ClockCycles(dut.clk, 10)
+    dut.ui_in.value = 0
+    await ClockCycles(dut.clk, 10)
+    addr_after_restart = (dut.uo_out.value >> 2) & 0x3F
+    assert addr_after_restart == 0, f"Note address should be 0 after restart, got {addr_after_restart}"
+    dut._log.info("PASS: restart works correctly")
